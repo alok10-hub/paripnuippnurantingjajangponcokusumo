@@ -442,6 +442,9 @@
       table.print-table th { background-color: #047857 !important; color: #fff !important; }
     }
   </style>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#064e3b">
+  <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body class="text-gray-800 antialiased flex flex-col min-h-screen">
 
@@ -675,7 +678,7 @@
   <div id="print-area" class="hidden"></div>
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwnE0RNb1UI69-ib-wS7j911oOpecaG2K7TPoxXuYjLEGKFQ5FBb4yacCmLfoaHWuNFlg/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyFsEITK-4uujANPzvGIKrXL5FLv-kpX8XLEHZfsCwg9TD4ihVixKKAyrHrL34bWDUNFg/exec";
 
     const STATE = {
       token: localStorage.getItem('SIMO_SESSION_TOKEN') || '',
@@ -6023,9 +6026,9 @@
 <div id="sx-box" style="display:none;position:fixed;inset:0;z-index:45;background:#000a;overflow:auto;padding:16px">
  <div class="max-w-sm mx-auto bg-white rounded-2xl p-4 space-y-2 text-sm text-gray-800">
   <p>Rekan dan Rekanita, silakan daftarkan data wajah melalui akun masing-masing untuk mempermudah absensi. Dapat diperbarui kapan saja.</p>
-  <video id="sx-video" autoplay muted playsinline class="w-full rounded-xl bg-gray-900" style="transform:scaleX(-1)"></video>
-  <p id="sx-msg" role="status" class="font-bold text-center"></p>
-  <select id="sx-keg" class="w-full border rounded-lg p-2"></select>
+  <p id="sx-msg" role="status" class="font-bold text-center" style="min-height:2.6em"></p>
+  <video id="sx-video" autoplay muted playsinline class="w-full rounded-xl bg-gray-900" style="transform:scaleX(-1);max-height:42vh;object-fit:contain"></video>
+    <select id="sx-keg" class="w-full border rounded-lg p-2"></select>
   <button id="sx-skip" data-sx="lewati" hidden class="w-full border rounded-lg p-2">Lewati tahap opsional</button>
   <button data-sx="daftar" class="w-full bg-nu-900 text-white rounded-lg p-2">Daftarkan Face ID Saya</button>
   <button data-sx="absen" class="w-full bg-nu-900 text-white rounded-lg p-2">Absen dengan Face ID</button>
@@ -6040,8 +6043,8 @@ const $ = id => document.getElementById(id), say = t => $('sx-msg').textContent 
 const base = location.pathname.replace(/[^/]*$/, '');
 window.OneSignalDeferred = window.OneSignalDeferred || [];
 const os = fn => OneSignalDeferred.push(fn);
-os(async O => { await O.init({ appId: "46185540-223d-47f2-ab1e-fddb4f734b04",
-  serviceWorkerPath: base.slice(1) + 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: base } }); });
+os(async O => { try { await O.init({ appId: "46185540-223d-47f2-ab1e-fddb4f734b04",
+  serviceWorkerPath: base.slice(1) + 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: base } }); window.sxOS = O; } catch (e) { window.sxErr = e.message || String(e); } });
 
 const asli = callServer;
 window.callServer = async (f, ...a) => {
@@ -6057,7 +6060,9 @@ const tutup = () => { stream && stream.getTracks().forEach(t => t.stop()); strea
 $('sx-fab').onclick = async () => {
   $('sx-box').style.display = 'block'; say('');
   const r = await callServer('getSelfAttendanceInit', STATE.token);
-  $('sx-keg').replaceChildren(...((r && r.kegiatan) || []).map(k => new Option(k.NamaKegiatan, k.KegiatanID)));
+  const list = (r && r.kegiatan) || [];
+  $('sx-keg').replaceChildren(...(list.length ? list.map(k => new Option(k.NamaKegiatan, k.KegiatanID)) : [new Option('Belum ada kegiatan aktif', '')]));
+  if (!r.success) say(r.message); else if (!list.length) say('Untuk absen, buat dulu kegiatan di menu Kegiatan. Daftar wajah tetap bisa.');
 };
 async function kamera() {
   say('Menyiapkan kamera dan model…');
@@ -6079,8 +6084,12 @@ async function ambil(step, label) {
   while (Date.now() < akhir) {
     if (!stream) throw new Error('Dibatalkan');
     if (lewati) throw new Error('Dilewati');
-    const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 224 });
-    const d = await faceapi.detectSingleFace($('sx-video'), opt).withFaceLandmarks();
+    let opt, d;
+    for (const inputSize of [320, 160]) {
+      opt = new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: .3 });
+      d = await faceapi.detectSingleFace($('sx-video'), opt).withFaceLandmarks();
+      if (d) break;
+    }
     if (d) {
       const l = d.landmarks, L = l.getLeftEye(), R = l.getRightEye(), n = l.getNose()[3], dagu = l.getJawOutline()[8];
       const y = (L[0].y + R[3].y) / 2, e = (ear(L) + ear(R)) / 2, rasio = e / buka;
@@ -6088,44 +6097,54 @@ async function ambil(step, label) {
       m.dy = m.yaw - dasar.yaw; m.dp = m.pitch - dasar.pitch;
       let ok = false;
       if (step === 'kedip') {
-        if (rasio < .82) { if (melek) { mulai = mulai || Date.now(); min = Math.min(min, rasio); } }
+        if (rasio < .9) { if (melek) { mulai = mulai || Date.now(); min = Math.min(min, rasio); } }
         else { if (mulai) kedipMs = Date.now() - mulai; mulai = 0; melek = true; }
-        if (kedipMs && kedipMs < 1000) { ok = true; m.ms = kedipMs; m.rasio = min; }
+        if (kedipMs && kedipMs < 1500) { ok = true; m.ms = kedipMs; m.rasio = min; }
         else if (kedipMs) { kedipMs = 0; min = 1; }
       } else if (step === 'pejam') {
-        mulai = rasio < .82 ? mulai || Date.now() : 0;
-        m.ms = mulai ? Date.now() - mulai : 0; ok = m.ms >= 1200;
-      } else ok = { depan: m.yaw > .35 && m.yaw < .65, kanan: m.dy < -.09, kiri: m.dy > .09, atas: m.dp < -.05, bawah: m.dp > .05 }[step];
+        mulai = rasio < .9 ? mulai || Date.now() : 0;
+        m.ms = mulai ? Date.now() - mulai : 0; ok = m.ms >= 700;
+      } else ok = { depan: m.yaw > .3 && m.yaw < .7, kanan: m.dy < -.05, kiri: m.dy > .05, atas: m.dp < -.03, bawah: m.dp > .03 }[step];
       if (ok) {
         const f = await faceapi.detectSingleFace($('sx-video'), opt).withFaceLandmarks().withFaceDescriptor();
         if (f) { if (step === 'depan') { buka = e; dasar = { yaw: m.yaw, pitch: m.pitch }; } bunyi(); say('Berhasil: ' + teks[step]); await new Promise(r => setTimeout(r, 900)); return { d: Array.from(f.descriptor, v => +v.toFixed(5)), m }; }
       }
-    } else say('Wajah belum terlihat. Cari tempat terang, dekatkan HP.');
+    } else say('Wajah belum terlihat. Jauhkan HP sejengkal lagi dan hadap ke cahaya.');
     await new Promise(r => setTimeout(r, mata ? 10 : 120));
   }
   throw new Error('Gagal: ' + teks[step] + '. Silakan ulangi.');
 }
 async function aksi(x) {
   if (x === 'tutup') return tutup();
-  if (x === 'notif') return os(async O => {
+  if (x === 'notif') {
+    const O = window.sxOS;
+    if (!('Notification' in window)) return say('Browser ini tidak mendukung notifikasi.');
+    if (Notification.permission === 'denied') return say('Diblokir. Buka ikon di kiri alamat web, Izin, Notifikasi, Izinkan.');
+    if (!O) return say('OneSignal belum siap. ' + (window.sxErr || 'Periksa internet lalu muat ulang.'));
     const s = O.User.PushSubscription;
-    if (s.optedIn) await s.optOut(); else await s.optIn();
-    say(s.optedIn ? 'Notifikasi aktif' : 'Notifikasi belum aktif');
-  });
+    if (s.optedIn) { await s.optOut(); return say('Notifikasi dimatikan.'); }
+    await O.Notifications.requestPermission();
+    if (Notification.permission !== 'granted') return say('Izin belum diberikan.');
+    await s.optIn();
+    for (let i = 0; i < 20 && !s.id; i++) await new Promise(r => setTimeout(r, 500));
+    return say(s.id ? 'Notifikasi aktif.' : 'Izin diberikan, tetapi perangkat belum terdaftar. ' + (window.sxErr || 'Periksa pengaturan Web Push di OneSignal.'));
+  }
   if (x === 'hapus') { if (!confirm('Hapus data wajah Anda?')) return; return say((await callServer('faceHapus', STATE.token)).message); }
   if (x === 'daftar') {
     if (!confirm('Saya setuju data biometrik wajah disimpan untuk absensi dan dapat saya hapus kapan saja.')) return;
     await kamera();
     const steps = ['depan', 'kanan', 'kiri', 'kedip', 'pejam', 'atas', 'bawah'], hasil = {};
+    let gagal = 0;
     for (let i = 0; i < steps.length; i++) {
       const opsional = i > 4;
       lewati = false; $('sx-skip').hidden = !opsional;
       while (true) {
-        try { hasil[steps[i]] = await ambil(steps[i], `Tahap ${i + 1}/7: `); break; }
+        try { hasil[steps[i]] = await ambil(steps[i], `Tahap ${i + 1}/7: `); gagal = 0; break; }
         catch (e) {
           if (!stream) throw e;
           if (opsional) break;
-          if (!confirm(e.message + ' Coba lagi tahap ini?')) throw e;
+          if (++gagal >= 4) throw e;
+          say('Belum terbaca, diulang otomatis…'); await new Promise(r => setTimeout(r, 1200));
         }
       }
     }
@@ -6143,14 +6162,14 @@ async function aksi(x) {
 }
 $('sx-box').onclick = async e => {
   const x = e.target.dataset.sx; if (x === 'lewati') { lewati = true; return; } if (!x || (busy && x !== 'tutup')) return;
-  if (x !== 'tutup') busy = true;
+  const kunci = on => $('sx-box').querySelectorAll('button').forEach(b => { if (!['tutup','lewati'].includes(b.dataset.sx)) { b.disabled = on; b.style.opacity = on ? .4 : 1; } });
+  if (x !== 'tutup') { busy = true; kunci(true); }
   try { await aksi(x); } catch (err) { say(err.message); }
-  if (x !== 'tutup') busy = false;
+  if (x !== 'tutup') { busy = false; kunci(false); }
 };
 })();
 </script>
 
-<link rel="manifest" href="manifest.webmanifest">
 <style>
 .sx-qr, .sx-qr img, .sx-qr canvas { width:33mm!important; height:33mm!important; max-width:none!important; image-rendering:pixelated }
 .sx-qr { padding:1mm; box-sizing:content-box; width:31mm!important; height:31mm!important }
@@ -6167,9 +6186,9 @@ $('sx-box').onclick = async e => {
  .sx-bento { grid-template-columns:repeat(2,minmax(0,1fr))!important } .sx-bento > :first-child { grid-column:span 2 }
 }
 @media (min-width:1024px) {
- #sidebar { width:76px!important; overflow:hidden; transition:width .3s!important; position:sticky!important; top:0; height:100vh }
- #sidebar:hover, #sidebar:focus-within { width:272px!important }
- #sidebar:not(:hover):not(:focus-within) :is(h2,p,span) { display:none }
+ #sidebar { position:sticky!important; top:0; height:100vh; flex-shrink:0; transition:margin-left .35s ease, visibility .35s }
+ body.sx-hide #sidebar { margin-left:calc(-1 * var(--sx-w, 17rem)); visibility:hidden }
+ #sx-side { display:grid!important }
  .sx-bento { grid-template-columns:repeat(4,minmax(0,1fr))!important } .sx-bento > :first-child { grid-column:span 2; grid-row:span 2 }
 }
 @media (prefers-reduced-motion:reduce) { .sx-rv { opacity:1; transform:none } #sx-splash img { animation:none } }
@@ -6193,9 +6212,9 @@ $('sx-ya').onclick = async () => {
   const t = $('sx-ask-t');
   if (!('Notification' in window)) return t.textContent = 'Browser ini belum mendukung. Di iPhone: Bagikan, Tambah ke Layar Utama, lalu buka dari ikon tersebut.';
   if (Notification.permission === 'denied') return t.textContent = 'Notifikasi diblokir. Ketuk ikon gembok di bilah alamat, Izin, Notifikasi, Izinkan, lalu muat ulang.';
-  if (!O) return t.textContent = 'Layanan notifikasi belum siap. Periksa koneksi atau matikan pemblokir iklan, lalu coba lagi.';
-  await O.Notifications.requestPermission();
-  if (Notification.permission === 'granted') { await O.User.PushSubscription.optIn(); $('sx-ask').style.display = 'none'; }
+  if (!window.sxOS) return t.textContent = 'Layanan notifikasi belum siap. Periksa koneksi atau matikan pemblokir iklan, lalu coba lagi.';
+  await window.sxOS.Notifications.requestPermission();
+  if (Notification.permission === 'granted') { await window.sxOS.User.PushSubscription.optIn(); $('sx-ask').style.display = 'none'; }
 };
 // Halaman terbatas per role (backend tetap pemeriksa utama)
 const batas = { 'scanner-kehadiran': ['admin','sekretaris'], 'scanner-keuangan': ['admin','bendahara'], 'barcode-massal': ['admin','sekretaris'],
@@ -6223,6 +6242,20 @@ setInterval(() => {
   }));
   $('sx-fab').style.bottom = '100px';
 }, 700);
+})();
+</script>
+<button id="sx-side" aria-label="Tampilkan atau sembunyikan menu samping" style="display:none;position:fixed;right:14px;bottom:30px;z-index:38;width:42px;height:42px;place-items:center" class="bg-gold-500 text-nu-900 rounded-full shadow-lg"><i class="fa-solid fa-bars"></i></button>
+<button id="sx-pasang" hidden style="position:fixed;left:14px;bottom:90px;z-index:40" class="bg-gold-500 text-nu-900 text-xs font-bold px-4 py-3 rounded-full shadow-lg">Instal aplikasi</button>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+let tawaran;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); tawaran = e; $('sx-pasang').hidden = false; });
+$('sx-pasang').onclick = async () => { $('sx-pasang').hidden = true; await tawaran.prompt(); };
+addEventListener('appinstalled', () => $('sx-pasang').hidden = true);
+$('sidebar-menu').setAttribute('data-lenis-prevent', '');
+$('sx-side').onclick = () => { document.body.style.setProperty('--sx-w', $('sidebar').offsetWidth + 'px'); document.body.classList.toggle('sx-hide'); };
+setInterval(() => $('sx-side').style.visibility = STATE.user ? '' : 'hidden', 700);
 })();
 </script>
 </body>
