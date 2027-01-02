@@ -675,7 +675,7 @@
   <div id="print-area" class="hidden"></div>
 
   <script>
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyp8GY7Z3btYIx2vrz0FpW9gTuZBsPRSjIB1jG06J-ClVIy-GSfr_YWqxghXZuK1DrixA/exec";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwnE0RNb1UI69-ib-wS7j911oOpecaG2K7TPoxXuYjLEGKFQ5FBb4yacCmLfoaHWuNFlg/exec";
 
     const STATE = {
       token: localStorage.getItem('SIMO_SESSION_TOKEN') || '',
@@ -1184,6 +1184,7 @@
     }
 
     function renderQrToImg(containerEl, text, size = 56) {
+      size = Math.max(size, 512); // resolusi cetak tajam
       if (!containerEl || !text) return;
       containerEl.innerHTML = '';
       const tempDiv = document.createElement('div');
@@ -3185,25 +3186,16 @@
             </div>
           </div>
 
-          <div class="py-1 flex items-center gap-2.5">
-            <img src="${m.FotoURL || DEFAULT_LOGO}" onerror="this.onerror=null; this.src='${DEFAULT_LOGO}';"
-                 class="w-11 h-14 rounded-lg object-cover border border-gold-400 bg-white shrink-0">
-            <div class="space-y-0.5 min-w-0 flex-1 leading-tight">
-              <span class="inline-block px-1.5 py-0.2 bg-gold-500 text-nu-900 text-[7px] font-extrabold rounded uppercase">${m.StatusKeanggotaan || 'Aktif'}</span>
+          <div class="flex items-center gap-2">
+            <div class="min-w-0 flex-1 leading-tight space-y-0.5">
+              <img src="${m.FotoURL || DEFAULT_LOGO}" onerror="this.onerror=null; this.src='${DEFAULT_LOGO}';" class="w-11 h-14 rounded-lg object-cover border border-gold-400 bg-white">
               <h3 class="text-[11px] font-extrabold truncate">${m.NamaLengkap}</h3>
               <p class="text-[9px] text-gold-300 font-mono font-bold truncate">NIA: ${m.NIA}</p>
-              <p class="text-[8.5px] text-nu-100 truncate"><i class="fa-solid fa-sitemap mr-1"></i>${m.Jabatan || 'Anggota'} - ${m.Wilayah || 'Ranting Jajang'}</p>
-              <p class="text-[8px] text-nu-100/80">${m.JenisKelamin}</p>
+              <p class="text-[8px] truncate">${m.Jabatan || 'Anggota'} - ${m.Wilayah || 'Ranting Jajang'}</p>
+              <p class="text-[7px] truncate">${m.JenisKelamin} | ${m.StatusKeanggotaan || 'Aktif'}</p>
+              <p class="text-[7px] font-mono truncate">${m.BarcodeToken}</p>
             </div>
-          </div>
-
-          <div class="bg-white rounded-lg px-2 py-1 flex items-center justify-between text-nu-900 shadow-inner">
-            <div class="pr-1.5 min-w-0 leading-tight">
-              <p class="text-[7px] font-extrabold text-nu-700 uppercase">ID TOKEN QR PERMANEN</p>
-              <p class="text-[9px] font-mono font-extrabold text-gray-900 truncate">${m.BarcodeToken}</p>
-              <p class="text-[7px] text-gray-500 truncate">Tunjukkan QR saat kegiatan.</p>
-            </div>
-            <div id="${qrContainerId}" class="p-0.5 bg-white border border-gray-200 rounded shrink-0"></div>
+            <div id="${qrContainerId}" class="sx-qr bg-white rounded shrink-0"></div>
           </div>
         </div>
       `;
@@ -6077,11 +6069,12 @@ async function kamera() {
 const jarak = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const ear = e => (jarak(e[1], e[5]) + jarak(e[2], e[4])) / (2 * jarak(e[0], e[3]));
 // yaw kecil = menoleh ke kanan pengguna; pitch kecil = menengadah
-const teks = { depan: 'Hadap lurus ke kamera', kanan: 'Toleh ke kanan', kiri: 'Toleh ke kiri', kedip: 'Berkedip sekali dengan cepat', pejam: 'Pejamkan mata 2 detik', atas: 'Angkat wajah sedikit', bawah: 'Tundukkan wajah sedikit' };
-let buka = .3, lewati = false;
+const teks = { depan: 'Hadap lurus ke kamera', kanan: 'Toleh ke kanan', kiri: 'Toleh ke kiri', kedip: 'Berkedip sekali dengan cepat', pejam: 'Pejamkan mata sampai HP bergetar/berbunyi', atas: 'Angkat wajah sedikit', bawah: 'Tundukkan wajah sedikit' };
+let buka = .3, dasar = { yaw: .5, pitch: .45 }, lewati = false;
+const bunyi = () => { navigator.vibrate && navigator.vibrate(200); try { const a = new AudioContext(), o = a.createOscillator(); o.connect(a.destination); o.start(); o.stop(a.currentTime + .2); } catch (e) {} };
 async function ambil(step, label) {
   say(label + teks[step]);
-  const mata = step === 'kedip' || step === 'pejam', akhir = Date.now() + 15000;
+  const mata = step === 'kedip' || step === 'pejam', akhir = Date.now() + 30000;
   let mulai = 0, melek = false, kedipMs = 0, min = 1;
   while (Date.now() < akhir) {
     if (!stream) throw new Error('Dibatalkan');
@@ -6092,21 +6085,22 @@ async function ambil(step, label) {
       const l = d.landmarks, L = l.getLeftEye(), R = l.getRightEye(), n = l.getNose()[3], dagu = l.getJawOutline()[8];
       const y = (L[0].y + R[3].y) / 2, e = (ear(L) + ear(R)) / 2, rasio = e / buka;
       const m = { yaw: (n.x - L[0].x) / (R[3].x - L[0].x), pitch: (n.y - y) / (dagu.y - y), rasio, ms: 0 };
+      m.dy = m.yaw - dasar.yaw; m.dp = m.pitch - dasar.pitch;
       let ok = false;
       if (step === 'kedip') {
-        if (rasio < .75) { if (melek) { mulai = mulai || Date.now(); min = Math.min(min, rasio); } }
+        if (rasio < .82) { if (melek) { mulai = mulai || Date.now(); min = Math.min(min, rasio); } }
         else { if (mulai) kedipMs = Date.now() - mulai; mulai = 0; melek = true; }
         if (kedipMs && kedipMs < 1000) { ok = true; m.ms = kedipMs; m.rasio = min; }
         else if (kedipMs) { kedipMs = 0; min = 1; }
       } else if (step === 'pejam') {
-        mulai = rasio < .75 ? mulai || Date.now() : 0;
-        m.ms = mulai ? Date.now() - mulai : 0; ok = m.ms >= 1500;
-      } else ok = { depan: m.yaw > .4 && m.yaw < .6 && e > .22, kanan: m.yaw < .33, kiri: m.yaw > .67, atas: m.pitch < .28, bawah: m.pitch > .5 }[step];
+        mulai = rasio < .82 ? mulai || Date.now() : 0;
+        m.ms = mulai ? Date.now() - mulai : 0; ok = m.ms >= 1200;
+      } else ok = { depan: m.yaw > .35 && m.yaw < .65, kanan: m.dy < -.09, kiri: m.dy > .09, atas: m.dp < -.05, bawah: m.dp > .05 }[step];
       if (ok) {
         const f = await faceapi.detectSingleFace($('sx-video'), opt).withFaceLandmarks().withFaceDescriptor();
-        if (f) { if (step === 'depan') buka = e; say('Berhasil: ' + teks[step]); await new Promise(r => setTimeout(r, 900)); return { d: Array.from(f.descriptor, v => +v.toFixed(5)), m }; }
+        if (f) { if (step === 'depan') { buka = e; dasar = { yaw: m.yaw, pitch: m.pitch }; } bunyi(); say('Berhasil: ' + teks[step]); await new Promise(r => setTimeout(r, 900)); return { d: Array.from(f.descriptor, v => +v.toFixed(5)), m }; }
       }
-    }
+    } else say('Wajah belum terlihat. Cari tempat terang, dekatkan HP.');
     await new Promise(r => setTimeout(r, mata ? 10 : 120));
   }
   throw new Error('Gagal: ' + teks[step] + '. Silakan ulangi.');
@@ -6153,6 +6147,82 @@ $('sx-box').onclick = async e => {
   try { await aksi(x); } catch (err) { say(err.message); }
   if (x !== 'tutup') busy = false;
 };
+})();
+</script>
+
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+.sx-qr, .sx-qr img, .sx-qr canvas { width:33mm!important; height:33mm!important; max-width:none!important; image-rendering:pixelated }
+.sx-qr { padding:1mm; box-sizing:content-box; width:31mm!important; height:31mm!important }
+.sx-qr img, .sx-qr canvas { width:31mm!important; height:31mm!important }
+#sx-splash { position:fixed; inset:0; z-index:99; display:grid; place-items:center; background:#064e3b; transition:opacity .5s; pointer-events:none }
+#sx-splash img { width:110px; border-radius:24px; animation:sxp 1s ease-in-out infinite alternate }
+@keyframes sxp { to { transform:scale(1.12) } }
+.sx-rv { opacity:0; transform:translateY(18px) } .sx-in { opacity:1; transform:none; transition:.5s }
+#sx-nav, #sx-ask { display:none }
+@media (max-width:1023px) {
+ #sx-nav.on { display:flex; position:fixed; left:10px; right:10px; bottom:calc(8px + env(safe-area-inset-bottom)); z-index:25; background:#ffffffd9; backdrop-filter:blur(14px); border-radius:22px; box-shadow:0 8px 30px #0003 }
+ #sx-nav button { flex:1; padding:10px 2px; font-size:11px; color:#064e3b } #sx-nav i { display:block; font-size:18px }
+ #main-content { padding-bottom:90px }
+ .sx-bento { grid-template-columns:repeat(2,minmax(0,1fr))!important } .sx-bento > :first-child { grid-column:span 2 }
+}
+@media (min-width:1024px) {
+ #sidebar { width:76px!important; overflow:hidden; transition:width .3s!important; position:sticky!important; top:0; height:100vh }
+ #sidebar:hover, #sidebar:focus-within { width:272px!important }
+ #sidebar:not(:hover):not(:focus-within) :is(h2,p,span) { display:none }
+ .sx-bento { grid-template-columns:repeat(4,minmax(0,1fr))!important } .sx-bento > :first-child { grid-column:span 2; grid-row:span 2 }
+}
+@media (prefers-reduced-motion:reduce) { .sx-rv { opacity:1; transform:none } #sx-splash img { animation:none } }
+@media print { #sx-nav, #sx-ask, #sx-splash, #sx-fab { display:none!important } }
+</style>
+<div id="sx-splash"><img src="https://cdn.phototourl.com/anon/2026-12-01-9d463d06-eea6-4a62-bae4-a0833c98bd40.jpg" alt="SIMO"></div>
+<nav id="sx-nav"></nav>
+<div id="sx-ask" style="position:fixed;left:12px;right:12px;top:70px;z-index:35;max-width:420px;margin:auto" class="bg-white rounded-2xl shadow-lg p-4 text-sm">
+ <p id="sx-ask-t">Aktifkan notifikasi agar tidak ketinggalan agenda dan pengumuman.</p>
+ <button id="sx-ya" class="bg-nu-900 text-white rounded-lg px-4 py-2 mt-2">Aktifkan notifikasi</button>
+ <button id="sx-nanti" class="px-4 py-2">Nanti</button>
+</div>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+setTimeout(() => { $('sx-splash').style.opacity = 0; setTimeout(() => $('sx-splash').remove(), 500); }, 900);
+let O, nanti = false, role = '';
+(window.OneSignalDeferred = window.OneSignalDeferred || []).push(x => O = x);
+$('sx-nanti').onclick = () => { nanti = true; $('sx-ask').style.display = 'none'; };
+$('sx-ya').onclick = async () => {
+  const t = $('sx-ask-t');
+  if (!('Notification' in window)) return t.textContent = 'Browser ini belum mendukung. Di iPhone: Bagikan, Tambah ke Layar Utama, lalu buka dari ikon tersebut.';
+  if (Notification.permission === 'denied') return t.textContent = 'Notifikasi diblokir. Ketuk ikon gembok di bilah alamat, Izin, Notifikasi, Izinkan, lalu muat ulang.';
+  if (!O) return t.textContent = 'Layanan notifikasi belum siap. Periksa koneksi atau matikan pemblokir iklan, lalu coba lagi.';
+  await O.Notifications.requestPermission();
+  if (Notification.permission === 'granted') { await O.User.PushSubscription.optIn(); $('sx-ask').style.display = 'none'; }
+};
+// Halaman terbatas per role (backend tetap pemeriksa utama)
+const batas = { 'scanner-kehadiran': ['admin','sekretaris'], 'scanner-keuangan': ['admin','bendahara'], 'barcode-massal': ['admin','sekretaris'],
+  users: ['admin'], 'audit-log': ['admin'], pengaturan: ['admin'], surat: ['admin','sekretaris'], inventaris: ['admin','sekretaris'], rapat: ['admin','sekretaris'] };
+const asli = navigateTo;
+window.navigateTo = v => batas[v] && !(STATE.user && batas[v].includes(STATE.user.Role)) ? notify('error', 'Akses ditolak', 'Menu ini bukan untuk role Anda.') : asli(v);
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('sx-in'); e.target.classList.remove('sx-rv'); io.unobserve(e.target); } }));
+new MutationObserver(() => {
+  const main = $('main-content'), g = STATE.currentView === 'dashboard' && main.querySelector('.grid');
+  if (g) g.classList.add('sx-bento');
+  main.querySelectorAll(':scope > * > *:not([data-rv])').forEach(el => { el.dataset.rv = 1; el.classList.add('sx-rv'); io.observe(el); });
+}).observe($('main-content'), { childList: true, subtree: true });
+setInterval(() => {
+  const r = STATE.user ? STATE.user.Role : '';
+  $('sx-ask').style.display = r && !nanti && !('Notification' in window && Notification.permission === 'granted') ? 'block' : 'none';
+  if (r === role) return;
+  role = r;
+  const utama = { admin: 'scanner-kehadiran', sekretaris: 'scanner-kehadiran', bendahara: 'scanner-keuangan', anggota: 'absensi-mandiri' }[r];
+  $('sx-nav').className = r ? 'on' : '';
+  $('sx-nav').replaceChildren(...[['dashboard','fa-house','Beranda'], [utama, r === 'bendahara' ? 'fa-cash-register' : 'fa-qrcode', r === 'bendahara' ? 'Kas' : 'Absen'], ['kta-digital','fa-id-card','KTA'], ['', 'fa-bars', 'Menu']].map(([v, i, l]) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<i class="fa-solid ${i}"></i>${l}`;
+    b.onclick = () => v ? navigateTo(v) : toggleSidebar();
+    return b;
+  }));
+  $('sx-fab').style.bottom = '100px';
+}, 700);
 })();
 </script>
 </body>
